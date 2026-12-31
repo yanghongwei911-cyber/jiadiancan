@@ -330,6 +330,27 @@ html,body,label,summary{touch-action:manipulation}
 @media(max-width:370px){.eggQty{padding:8px}.eggQty .step{gap:6px}}
 @media(min-width:900px){#bookList{border:1px solid var(--border);border-radius:22px;margin-bottom:24px}}
 
+.swipe{--slide:0px;position:relative;overflow:hidden;touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+.swipeFront{padding-right:calc(0px - var(--slide));transition:padding-right .18s ease-out}
+.swipe.revealed .grow{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.swipeAction{transform:translateX(var(--slide));transition:transform .18s ease-out}
+.swipeAction{position:absolute;left:100%;top:0;bottom:0;width:76px;color:white;background:#bd402c;font-weight:600;border-radius:10px;visibility:hidden}
+.swipe.revealed .swipeAction{visibility:visible}
+.swipe.dragging .swipeFront,.swipe.dragging .swipeAction{transition:none}
+.swipe .row{min-height:46px}
+.rows .swipe+.swipe{border-top:1px solid var(--border)}
+#toast:has(.undo),#dialogToast:has(.undo){display:flex;align-items:center;gap:12px;padding:3px 10px 3px 15px}
+.undo{min-height:44px;min-width:48px;flex:none;color:#fff1b9;font-weight:700}
+.show .undo{pointer-events:auto}
+@media(prefers-reduced-motion:reduce){.swipeFront,.swipeAction{transition:none}}
+
+/* Keep the text legible when iOS opens the app at reduced page zoom. */
+.ios input:not([type=checkbox]),.ios textarea,.ios select,.ios .lunchOptions select,.ios .search input[type=search]{font-size:max(20px,1.25rem);line-height:1.35}
+.ios .search input::placeholder,.ios textarea::placeholder,.ios input::placeholder{font-size:16px}
+.ios .search #foodSearch,.ios .search #bookSearch{flex:1 1 0%;width:0;min-width:0;padding:8px}
+.ios .lunchOptions select{padding-right:16px;background-position:right 2px center}
+.ios #breadUnit{padding-left:6px}
+
 </style>
 <title>家里点餐 · 我们的厨房</title>
 </head>
@@ -588,6 +609,13 @@ function mergeMeal(origin,mine,theirs){
 
 
 const $=s=>document.querySelector(s), main=$('#main'),modal=$('#sheet')
+// Install before the first search field mounts, including Home Screen launches.
+// A smaller Safari page zoom can put even a 17px search field below the focus threshold.
+if(typeof navigator!=='undefined'&&(/iPhone|iPad|iPod/.test(navigator.userAgent)||('standalone' in navigator&&navigator.maxTouchPoints>0))){
+ const viewport=$('meta[name="viewport"]')
+ if(viewport&&!viewport.content.includes('maximum-scale'))viewport.content+=', maximum-scale=1'
+ document.documentElement.classList.add('ios')
+}
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;')
 const path={
  search:'M17 10a7 7 0 11-14 0 7 7 0 0114 0zm-2 5 6 6',
@@ -619,7 +647,18 @@ const clone=v=>JSON.parse(JSON.stringify(v))
 const all=()=>recipes(data)
 const getDish=n=>all().find(d=>d.name===n)
 function getPlan(){p=data[key()]?clone(data[key()]):emptyPlan(data,day)}
-function toast(t){const el=modal.open?$('#dialogToast'):$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>{el.classList.remove('show');el.textContent=''},2700)}
+let undoLast,lastToast
+function toast(t,undo=null){
+ const el=modal.open?$('#dialogToast'):$('#toast')
+ clearTimeout(timer)
+ if(lastToast&&lastToast!==el){lastToast.textContent='';lastToast.classList.remove('show')}
+ lastToast=el
+ undoLast=undo
+ el.textContent=t
+ if(undo)el.innerHTML='<span>'+esc(t)+'</span>'+b('undo','撤销','undo')
+ el.classList.add('show')
+ timer=setTimeout(()=>{el.classList.remove('show');el.textContent='';undoLast=null},undo?6000:2700)
+}
 const fmt=d=>d.slice(5).replace('-','月')+'日 · 周'+'日一二三四五六'[new Date(d+'T12:00:00').getDay()]
 function open(name,t,body,foot=''){
  let top=sheet===name?modal.querySelector('.body')?.scrollTop:0
@@ -651,6 +690,54 @@ function want(){
  const cat=all().filter(d=>d.fav)
  open('want','想吃什么',title('菜名')+text('wishName','','手动输入，或从下面选')+`<div class="dock">${cat.map(c=>b('fillWish',esc(c.name),'chip',c.name)).join('')}</div>`+title('谁点的')+text('wishBy',myName())+title('备注或教程链接')+text('wishNote','','比如周五晚餐吃，只切配',2),b('saveWish','放进想吃清单','primary'))
 }
+// Limit horizontal gestures to one row. Vertical pans and pinch zoom stay native.
+const swipeRow=(front,act,id,name)=>`<div class="swipe">
+ <div class="swipeFront">${front}</div>
+ ${b(act,act==='remove'?'移除':'删除','swipeAction',id,(act==='remove'?'从这顿移除 ':'从菜谱删除 ')+name)}
+</div>`
+let gesture,exposed,blockClick
+function slide(row,x){
+ row.style.setProperty('--slide',x+'px')
+ row.classList.toggle('revealed',x<0)
+}
+function settleSwipe(row,show){
+ row.classList.remove('dragging')
+ slide(row,show?-76:0)
+ exposed=show?row:null
+}
+document.addEventListener('pointerdown',e=>{
+ blockClick=null
+ if(gesture){settleSwipe(gesture.row,false);gesture=null}
+ const row=e.target.closest('.swipe')
+ if(exposed&&exposed!==row)settleSwipe(exposed,false)
+ if(!row||!e.isPrimary||e.button!==0||e.target.closest('.swipeAction'))return
+ gesture={row,id:e.pointerId,x:e.clientX,y:e.clientY,shown:row===exposed}
+})
+document.addEventListener('pointermove',e=>{
+ const g=gesture
+ if(!g||e.pointerId!==g.id)return
+ const dx=e.clientX-g.x,dy=e.clientY-g.y
+ if(!g.moved){
+  if(Math.max(Math.abs(dx),Math.abs(dy))<9)return
+  if(Math.abs(dx)<Math.abs(dy)*1.35){gesture=null;return}
+  g.moved=true
+  g.row.classList.add('dragging')
+  if(g.row.isConnected&&g.row.setPointerCapture&&e.buttons)g.row.setPointerCapture(g.id)
+ }
+ slide(g.row,Math.min(0,Math.max(-76,(g.shown?-76:0)+dx)))
+})
+function finishSwipe(e){
+ const g=gesture
+ if(!g||g.id!==e.pointerId)return
+ gesture=null
+ if(e.type==='pointercancel'){settleSwipe(g.row,false);return}
+ if(!g.moved&&!g.shown)return
+ blockClick=g.row
+ const dx=e.clientX-g.x
+ settleSwipe(g.row,g.moved&&(g.shown?dx<25:dx<=-32))
+}
+document.addEventListener('pointerup',finishSwipe)
+document.addEventListener('pointercancel',finishSwipe)
 let inBook=false,bookQuery='',bookFilter='全部',orderScroll
 const heart=(name,i=1,fav=!!getDish(name)?.fav)=>{
  return b('favorite',icon('heart',fav),'favorite'+(fav?' liked':''),JSON.stringify([name,i]),(fav?'取消喜欢 ':'喜欢 ')+name)
@@ -702,9 +789,10 @@ function bookList(){
    default:return [0,1].some(i=>categories(i).includes(bookFilter)&&dishes([d],bookFilter,'',i,data,day).length)
   }
  }).sort((a,b)=>byName.compare(a.name,b.name))
- $('#bookList').innerHTML=`<div class="bookMeta">${rows.length} 道菜<span id="sync">${esc(saveState||'共享厨房')}</span></div>`+rows.map(d=>{
+ $('#bookList').innerHTML=`<div class="bookMeta">${rows.length} 道菜<span>左滑删除</span><span id="sync">${esc(saveState||'共享厨房')}</span></div>`+rows.map(d=>{
   const info=[d.scope,groupFor(d),d.linkDate?d.linkDate+' 教程':d.tutorial?'有教程':'',prepVersions(d).length?'可切配':''].filter(Boolean).join(' · ')
-  return `<div class="food">${b('editRecipe','<strong>'+esc(d.name)+'</strong><small class="ell">'+esc(info)+'</small>','detail grow',d.name,'编辑 '+d.name)}${heart(d.name,1,!!d.fav)}${b('editRecipe',icon('edit'),'bookEdit',d.name,'修改菜谱 '+d.name)}</div>`
+  const front=`<div class="food">${b('editRecipe','<strong>'+esc(d.name)+'</strong><small class="ell">'+esc(info)+'</small>','detail grow',d.name,'编辑 '+d.name)}${heart(d.name,1,!!d.fav)}${b('editRecipe',icon('edit'),'bookEdit',d.name,'修改菜谱 '+d.name)}</div>`
+  return rice.includes(d.name)?front:swipeRow(front,'swipeDelete',d.name,d.name)
  }).join('')+(rows.length?'':hint('没有符合条件的菜，试试其他分类或新增一道菜。'))
  $('#bookList').scrollTop=0
 }
@@ -939,7 +1027,7 @@ function chips(){
 }
 function summaryCards(){
  return p.meals.map((m,i)=>`<div class="ticket">${b('meal',`<strong>${labels[i]}</strong><small>${i===1&&!lunchReady(m)?'待选人数和米饭':summary(m,i)}</small>${icon('edit')}`,'ticketTop',i)}
- ${active(m).map((d,j)=>`<div class="row">${b('dishEdit',esc(serving(m,d))+(isPrep(m,d)?'<em>切配</em>':''),'grow left',i+':'+j)}${heart(d.name,i)}${b('remove',icon('x'),'mini dim',i+':'+j,'移除'+d.name)}</div>`).join('')|| (m.mode==='不做'?'':b(i===1?'startLunchPick':'switch',icon('plus')+'点'+labels[i],'link',i))}
+ ${active(m).map((d,j)=>swipeRow(`<div class="row">${b('dishEdit',esc(serving(m,d))+(isPrep(m,d)?'<em>切配</em>':''),'grow left',i+':'+j)}${heart(d.name,i)}${b('remove',icon('x'),'mini dim',i+':'+j,'移除'+d.name)}</div>`,'remove',i+':'+j,d.name)).join('')|| (m.mode==='不做'?'':b(i===1?'startLunchPick':'switch',icon('plus')+'点'+labels[i],'link',i))}
  ${m.note&&m.mode!=='不做'?hint(esc(m.note)):''}</div>`).join('')
 }
 function tools(){
@@ -1005,7 +1093,7 @@ function meal(){
  const m=p.meals[idx]
  open('meal',relative(day)+labels[idx],seg('mode',['做饭','不做'],m.mode==='不做'?'不做':'做饭')+(m.mode==='不做'?hint('消息会写明这顿不用做，已选菜品暂时保留。'):
  `<div class="numbers">${step('吃饭人数','people',m.count)}${step('其中带饭','take',m.take)}</div>
- ${idx?basics(m):''}<div class="rows">${m.items.map((d,j)=>`<div class="row">${b('dishEdit',esc(serving(m,d))+(isPrep(m,d)?'<em>切配</em>':'')+icon('edit'),'grow left',idx+':'+j)}${b('remove',icon('x'),'mini dim',idx+':'+j,'移除'+d.name)}</div>`).join('')}</div>
+ ${idx?basics(m):''}<div class="rows">${m.items.map((d,j)=>swipeRow(`<div class="row">${b('dishEdit',esc(serving(m,d))+(isPrep(m,d)?'<em>切配</em>':'')+icon('edit'),'grow left',idx+':'+j)}${b('remove',icon('x'),'mini dim',idx+':'+j,'移除'+d.name)}</div>`,'remove',idx+':'+j,d.name)).join('')}</div>
  ${title('这顿的备注')+text('mealNote',m.note,'比如一份带走，一份在家吃',2)}`),b('doneMeal','完成','primary'))
 }
 let draft
@@ -1295,10 +1383,21 @@ function click(act,id){
  case 'dishEdit':case 'remove':{
   const [i,j]=id.split(':').map(Number)
   if(act==='dishEdit'){if(i!==idx)switchMeal(i);dishEdit(j);break}
-  p.meals[i].items.splice(j,1);saveDay()
+  const mealDay=day,previous=clone(p)
+  const [removed]=p.meals[i].items.splice(j,1)
+  if(!removed)return
+  saveDay()
+  const after=clone(p)
   if(sheet==='cart')cart()
   else if(sheet==='meal')meal()
   else if(sheet==='dishEdit')close()
+  toast('已移除'+removed.name,()=>{
+   if(day!==mealDay||!eq(p,after))return toast('餐单已变化，请重新点菜')
+   p=previous;saveDay(false)
+   if(sheet==='cart')cart()
+   else if(sheet==='meal')meal()
+   toast('已恢复'+removed.name)
+  })
   break
  }
  case 'method':chooseMethod(num);break
@@ -1337,11 +1436,25 @@ function click(act,id){
  case 'newRecipe':editor();break
  case 'editRecipe':editor(id);break
  case 'saveRecipe':saveRecipe(v);break
- case 'deleteRecipe':{
-  const old=getDish(editing)
-  if(old&&!rice.includes(editing)&&confirm('从两人的菜谱中删除「'+editing+'」？已点的菜和用餐记录会保留。')){
-   putRecipe({...old,hidden:true});close();changed();toast('已从菜谱删除')
-  }
+ case 'undo':{
+  const restore=undoLast
+  undoLast=null
+  if(restore)restore()
+  break
+ }
+ case 'swipeDelete':case 'deleteRecipe':{
+  const fromEditor=act==='deleteRecipe'
+  const name=fromEditor?editing:id,old=getDish(name)
+  if(!old||rice.includes(name))break
+  if(fromEditor&&!confirm('从两人的菜谱中删除「'+name+'」？已点的菜和用餐记录会保留。'))break
+  const hidden={...old,hidden:true}
+  putRecipe(hidden)
+  if(fromEditor)close()
+  changed()
+  toast('已删除'+name,()=>{
+   if(!eq(data.recipes.find(d=>d.name===name),hidden))return toast('菜谱已变化，请重新查看')
+   putRecipe(old);changed();toast('已恢复'+name)
+  })
   break
  }
  case 'favorite':favorite(id);break
@@ -1381,6 +1494,7 @@ function click(act,id){
  }
 }
 document.addEventListener('click',e=>{
+ if(blockClick&&blockClick.contains(e.target)&&e.detail!==0){e.preventDefault();blockClick=null;return}
  const btn=e.target.closest('button[data-act]')
  if(btn)click(btn.dataset.act,btn.dataset.id)
  else if(e.target===modal&&!conflict){
