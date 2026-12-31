@@ -139,7 +139,7 @@ details summary{padding:8px 0;color:var(--green);cursor:pointer}
 .searchLine .link:first-of-type .icon{color:var(--red)}
 .search{min-width:0;flex:1;background:white;border:1px solid #e2e0d3;border-radius:14px;color:var(--green);padding-left:12px}
 .search:focus-within{border-color:#598464}
-.search #foodSearch{border:none;background:transparent;padding:8px;outline:none}
+.search #foodSearch,.search #bookSearch{border:none;background:transparent;padding:8px;outline:none}
 .search input::-webkit-search-cancel-button{-webkit-appearance:searchfield-cancel-button}
 .catalog{border-top:1px solid #eae6db;background:white}
 #rail,#results,#side{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
@@ -184,7 +184,7 @@ footer{background:#fffefa;padding:0 var(--pad) calc(11px + env(safe-area-inset-b
 .pill .icon,.left .icon{width:14px;margin-left:3px}
 .checkout{justify-content:space-between;gap:10px;padding-top:10px}
 .checkout button{min-height:47px;font-weight:600;font-size:.95rem;white-space:nowrap}
-.checkout .shop{flex:1;color:var(--green)}
+.checkout .toBook{flex:1;color:var(--green)}
 .checkout .primary{width:37%;max-width:280px;border-radius:16px}
 .checkout .cart{padding:0 5px}
 .ticket{background:white;border-radius:17px;padding:3px 14px 10px;margin:12px 0;border:1px solid #ebe7da}
@@ -300,6 +300,36 @@ footer{background:#fffefa;padding:0 var(--pad) calc(11px + env(safe-area-inset-b
  .lunchOptions{gap:5px}
 }
 
+/* Keep focus and quick repeated taps stable in mobile Safari. */
+input:not([type=checkbox]),textarea,select,.lunchOptions select{font-size:max(16px,1rem);touch-action:manipulation}
+.search input[type=search]{font-size:max(17px,1rem)}
+html,body,label,summary{touch-action:manipulation}
+.resultTop{min-height:40px}
+.cookbook{display:flex;flex-direction:column;flex:1;min-height:0;width:100%;max-width:760px;margin:0 auto;padding-bottom:env(safe-area-inset-bottom)}
+.cookbook header{display:grid;grid-template-columns:1fr auto 1fr;padding-inline:var(--pad);margin:4px 0}
+.cookbook header .link{justify-self:start}
+.cookbook .primary{justify-self:end;width:auto;min-height:42px;border-radius:14px;padding:6px 14px}
+#bookFilters{flex:none;padding:0 var(--pad);gap:7px;margin:0 0 12px}
+#bookFilters button{min-height:39px}
+#bookFilters .on{background:var(--green);color:white}
+#bookList{min-height:0;overflow-y:auto;overscroll-behavior:contain;flex:1;background:white;padding:0 var(--pad) 25px;border-top:1px solid var(--border)}
+.bookMeta{display:flex;align-items:center;justify-content:space-between;min-height:42px;color:#626b58;font-size:.9rem}
+.favorite,.bookEdit{flex:none;color:#91695e;min-width:44px;min-height:44px;font-size:1.05rem;border-radius:50%}
+.favorite.liked{color:#cf563a}
+.bookEdit{color:var(--green);font-size:.93rem}
+.bookFields{display:grid;grid-template-columns:1fr 1.25fr;gap:10px}
+.bookFields>div{min-width:0}
+.danger{color:#ac432f;background:#fbe9e3}
+.logRow{display:flex;align-items:baseline;gap:16px;border-top:1px solid var(--border);padding:4px 0;overflow-wrap:anywhere}
+.logRow b{padding:10px 0}
+.logRow .row{border:none}
+.guide{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:10px;padding:4px 12px;color:var(--green);background:#eff3e6;border-radius:12px;font-size:.94rem}
+.guide a{flex:none;color:inherit;padding:11px 0}
+.guide input{flex:none}
+#breadUnit{width:58px;min-height:42px;padding:6px 19px 6px 10px;background-position:right 6px center}
+@media(max-width:370px){.eggQty{padding:8px}.eggQty .step{gap:6px}}
+@media(min-width:900px){#bookList{border:1px solid var(--border);border-radius:22px;margin-bottom:24px}}
+
 </style>
 <title>家里点餐 · 我们的厨房</title>
 </head>
@@ -362,12 +392,20 @@ function relative(day){
 const unique=a=>Array.from(new Set(a.filter(Boolean)))
 const words=s=>unique(s.split(/[\s，、,；;。！]+/).map(t=>t.trim()).filter(x=>x&&!unsafe(x)))
 const allDishes=p=>p?p.meals.flatMap(m=>m.mode==='不做'?[]:m.items):[]
-const item=(d,locked=false)=>({name:d.name,type:d.type,ing:[...d.ing],note:d.note||'',prep:d.prep||'',locked})
+const item=(d,locked=false)=>({name:d.name,type:d.type,ing:[...d.ing],note:d.note||'',prep:d.prep||'',locked,
+ ...Object.fromEntries(['tutorial','linkDate','useGuide','extraNote','breads','breadUnit','eggs'].filter(k=>d[k]!=null).map(k=>[k,d[k]]))})
 const usesEgg=d=>d.ing?.some(x=>/^(鸡蛋|土鸡蛋|鲜鸡蛋)$/.test(x))||(/鸡蛋|煎蛋|蒸水蛋|水煮蛋|荷包蛋|炒蛋|滑蛋|西辣蛋|蒸蛋/.test(d.name)&&!d.name.includes('鸭蛋'))
 const eggCount=(m,d)=>d.eggs??(['水煮蛋','煎蛋'].includes(d.name)?m.count:null)
+const usesBread=d=>/面包(?!糠)|吐司|土司|恰巴塔|贝果|可颂/.test([d.name,...(d.ing||[])].join(' '))
+const breadUnit=d=>d.breadUnit||(/吐司|土司/.test(d.name)?'片':'个')
+function guideText(d,cut=false){
+ if(d.useGuide===false||(!d.linkDate&&!d.tutorial))return ''
+ const action=cut?'只切配':'做'
+ return d.linkDate?'按 '+d.linkDate+' 发给你的链接'+action+'。':'按这个链接'+action+'。\n'+d.tutorial
+}
 function serving(m,d){
  const n=eggCount(m,d)
- return d.name+(!n?'':/^(水煮蛋|煎蛋|荷包蛋|白煮蛋|水煮鸡蛋)$/.test(d.name)?' '+n+' 个':'（鸡蛋 '+n+' 个）')
+ return d.name+(d.breads?' '+d.breads+' '+breadUnit(d):'')+(!n?'':/^(水煮蛋|煎蛋|荷包蛋|白煮蛋|水煮鸡蛋)$/.test(d.name)?' '+n+' 个':'（鸡蛋 '+n+' 个）')
 }
 // Older recipes have just one prep note. Read it without rewriting the kitchen.
 const prepVersions=d=>d?.prepVersions??(d?.prep?.trim()?[{name:'原版',body:d.prep.trim()}]:[])
@@ -397,7 +435,10 @@ function message(p,day){
   const cook=m.items.filter(d=>!isPrep(m,d)),cut=m.items.filter(d=>isPrep(m,d))
   const lines=['【'+labels[i]+'】'+info+(m.noRice?'，不用煮米饭':'')]
   if(cook.length){
-   const names=cook.map(d=>serving(m,d)+(d.note?'｜'+d.note.trim().replace(/\n/g,'\n   '):''))
+   const names=cook.map(d=>{
+    const notes=unique([d.note?.trim(),guideText(d),d.extraNote?.trim()])
+    return serving(m,d)+(notes.length?'｜'+notes.join('\n').replace(/\n/g,'\n   '):'')
+   })
    lines.push('请做好\n'+numbered(names))
    if(cook.some(cold))lines.push('凉拌菜少放蒜，不用辣椒面。')
   }
@@ -405,6 +446,8 @@ function message(p,day){
    const steps=instructions(d.prep)
    if(!steps.length&&d.ing?.length)steps.push('备好'+d.ing.join('、'))
    if(!steps.length)steps.push('食材洗好、切好。')
+   if(guideText(d,true))steps.push(guideText(d,true))
+   if(d.extraNote)steps.push(...instructions(d.extraNote))
    lines.push('\n只切配｜'+serving(m,d)+'（我们回来做）\n'+numbered(steps))
   }
   if(m.note)lines.push('另嘱｜'+m.note)
@@ -471,7 +514,7 @@ function emptyPlan(){
  return {status:'草稿',checked:[],extra:[],meals:labels.map((_,i)=>({count:2,take:i===1?2:0,mode:'做好',base:'',items:[],note:''}))}
 }
 
-const categories=i=>i?['常点','拿手菜','牛肉','鸡鸭','鱼虾','蔬菜','蛋类','凉拌','汤面','主食','全部']:['常点','炒菜','烤蔬菜','鸡蛋','主食','饮品','小菜','全部']
+const categories=i=>i?['常点','拿手菜','牛肉','鸡鸭','鱼虾','蔬菜','蛋类','凉拌','汤面','主食','全部']:['常点','拿手菜','炒菜','烤蔬菜','鸡蛋','主食','饮品','小菜','全部']
 const inScope=(d,i)=>d.scope==='通用'||(d.scope?d.scope===(i?'午晚餐':'早餐'):Boolean(i)===!['饮品','早主食'].includes(d.type))
 const roast=d=>/^烤/.test(d.name)&&!/吐司|馕|肉|面包/.test(d.name)
 function dishes(catalog,group,term,i,data,day){
@@ -490,6 +533,7 @@ function dishes(catalog,group,term,i,data,day){
    .sort((a,b)=>weight.get(b.name)-weight.get(a.name))
  }
  return cat.filter(d=>{
+  if(d.group&&categories(i).includes(d.group)&&!['全部','拿手菜'].includes(group))return d.group===group
   switch(group){
    case '拿手菜':return d.fav
    case '牛肉':return matches(d,'牛')
@@ -607,17 +651,64 @@ function want(){
  const cat=all().filter(d=>d.fav)
  open('want','想吃什么',title('菜名')+text('wishName','','手动输入，或从下面选')+`<div class="dock">${cat.map(c=>b('fillWish',esc(c.name),'chip',c.name)).join('')}</div>`+title('谁点的')+text('wishBy',myName())+title('备注或教程链接')+text('wishNote','','比如周五晚餐吃，只切配',2),b('saveWish','放进想吃清单','primary'))
 }
-function shop(){
- const bag=grocery(data,p)
- let checked=p.checked
- const dishes=allDishes(p)
- const recipeNames=dishes.filter(d=>!d.ing.length).map(d=>d.name)
- open('shop',relative(day)+'买菜清单',hint('根据已选的 '+dishes.length+' 道菜整理。买到了或家里有就勾上。')+
- (recipeNames.length?hint(esc(recipeNames.join('、'))+'还没记配料，需要手动补充。'):'')+
- `<div class="rows">${bag.map(k=>b('check',`<span class="box">${checked.includes(k)?icon('check'):''}</span>${esc(k)}<small class="grow ell origin">${esc(dishes.filter(d=>d.ing.includes(k)).map(d=>d.name).join('、'))}</small>`,'row '+(checked.includes(k)?'checked':''),k)).join('')||hint('还没有需要补买的食材。')}</div>`+
- `<div class="entry small">${text('extra','','另外要买什么？')}${b('extra',icon('plus'),'mini','','新增')}</div>`+
- b('close','继续点菜','outline'),b('copyList','复制待买清单','primary'))
+let inBook=false,bookQuery='',bookFilter='全部',orderScroll
+const heart=(name,i=1,fav=!!getDish(name)?.fav)=>{
+ return b('favorite',icon('heart',fav),'favorite'+(fav?' liked':''),JSON.stringify([name,i]),(fav?'取消喜欢 ':'喜欢 ')+name)
 }
+function favorite(id){
+ const [name,i]=JSON.parse(id)
+ const recipe=getDish(name)
+ if(!recipe&&data.recipes?.some(r=>r.name===name&&r.hidden))return toast('这道菜已从菜谱移除')
+ if(!name||unsafe(name))return toast('请先核对菜名')
+ const fav=!recipe?.fav
+ const d=recipe||{name,ing:[],type:'荤菜',scope:i?'午晚餐':'早餐'}
+ putRecipe({...d,fav,rating:fav?'很好吃':'还可以',until:''})
+ changed()
+ // Preserve edits to the message and checked meals while updating repeated hearts.
+ for(const btn of modal.querySelectorAll('[data-act="favorite"]')){
+  if(JSON.parse(btn.dataset.id)[0]!==name)continue
+  btn.classList.toggle('liked',fav)
+  btn.innerHTML=icon('heart',fav)
+  btn.setAttribute('aria-label',(fav?'取消喜欢 ':'喜欢 ')+name)
+ }
+ toast(fav?'已加入拿手菜':'已取消喜欢')
+}
+const bookGroups=scope=>unique((scope==='通用'?[...categories(0),...categories(1)]:categories(scope==='午晚餐'?1:0)).filter(g=>!['常点','全部','拿手菜'].includes(g)))
+function groupFor(d){
+ if(d.group)return d.group
+ const i=d.scope==='早餐'?0:1
+ return bookGroups(d.scope||'午晚餐').find(g=>dishes([d],g,'',i,data,day).length)||d.type
+}
+function renderBook(reset){
+ const top=reset?0:$('#bookList')?.scrollTop||0,left=$('#bookFilters')?.scrollLeft||0
+ const focused=document.activeElement?.id==='bookSearch',pos=focused?$('#bookSearch').selectionStart:0
+ main.innerHTML=`<section class="cookbook">
+ <header>${b('order',icon('back')+'点餐','link')}<h1>我的菜谱</h1>${b('newRecipe',icon('plus')+'新菜','primary')}</header>
+ <div class="searchLine"><div class="search">${icon('search')}<input type="search" autocomplete="off" id="bookSearch" value="${esc(bookQuery)}" enterkeyhint="search" placeholder="搜菜名或食材" aria-label="搜索菜谱"></div></div>
+ <div id="bookFilters" class="strip">${['全部','拿手菜','有教程','早餐','午晚餐',...bookGroups('通用')].map(g=>b('bookFilter',g,g===bookFilter?'on':'',g)).join('')}</div>
+ <div id="bookList"></div></section>`
+ bookList()
+ $('#bookList').scrollTop=top;$('#bookFilters').scrollLeft=left
+ if(focused){$('#bookSearch').focus({preventScroll:true});$('#bookSearch').setSelectionRange(pos,pos)}
+}
+const byName=new Intl.Collator('zh-CN')
+function bookList(){
+ const rows=lookup(all(),bookQuery).filter(d=>{
+  switch(bookFilter){
+   case '全部':return true
+   case '拿手菜':return d.fav
+   case '有教程':return d.tutorial||d.linkDate
+   case '早餐':case '午晚餐':return inScope(d,bookFilter==='早餐'?0:1)
+   default:return [0,1].some(i=>categories(i).includes(bookFilter)&&dishes([d],bookFilter,'',i,data,day).length)
+  }
+ }).sort((a,b)=>byName.compare(a.name,b.name))
+ $('#bookList').innerHTML=`<div class="bookMeta">${rows.length} 道菜<span id="sync">${esc(saveState||'共享厨房')}</span></div>`+rows.map(d=>{
+  const info=[d.scope,groupFor(d),d.linkDate?d.linkDate+' 教程':d.tutorial?'有教程':'',prepVersions(d).length?'可切配':''].filter(Boolean).join(' · ')
+  return `<div class="food">${b('editRecipe','<strong>'+esc(d.name)+'</strong><small class="ell">'+esc(info)+'</small>','detail grow',d.name,'编辑 '+d.name)}${heart(d.name,1,!!d.fav)}${b('editRecipe',icon('edit'),'bookEdit',d.name,'修改菜谱 '+d.name)}</div>`
+ }).join('')+(rows.length?'':hint('没有符合条件的菜，试试其他分类或新增一道菜。'))
+ $('#bookList').scrollTop=0
+}
+const likedRows=(names,i)=>names.map(name=>`<div class="row"><span class="grow">${esc(name)}</span>${heart(name,i)}</div>`).join('')
 async function copyText(s){
  try{await navigator.clipboard.writeText(s);toast('已复制，可以去微信粘贴了')}catch{
   let el=$('#msg')||document.createElement('textarea'),temporary=!el.isConnected
@@ -635,15 +726,15 @@ function rate(){
 }
 let historyDay=''
 function history(){
- const cards=[1,2].map(n=>{
+ const cards=[0,1,2].map(n=>{
   const d=shift(dateKey(),-n),r=data['day:'+d],actual=actualMeals(r),hasPlan=!!allDishes(r).length
   const info=actual||r?.meals.map(m=>active(m).map(x=>x.name))
   return `<section class="ticket historyCard"><div class="row"><strong>${relative(d)}</strong><small class="grow">${fmt(d)}</small>
    ${b('logMeal',icon('edit')+(actual?'修改':hasPlan?'改后记录':'补记'),'link',d)}</div>
-   ${actual||hasPlan?`<small class="source">${actual?'实际吃过':'原餐单 · 还没确认吃过'}</small>`+info.map((a,i)=>`<p><b>${labels[i]}</b><span>${esc(a.join('、'))||'—'}</span></p>`).join(''):hint('还没有用餐记录')}
+   ${actual||hasPlan?`<small class="source">${actual?'实际吃过':'原餐单 · 还没确认吃过'}</small>`+info.map((a,i)=>`<div class="logRow"><b>${labels[i]}</b><div class="grow">${likedRows(a,i)||'—'}</div></div>`).join(''):hint('还没有用餐记录')}
    ${!actual&&hasPlan?b('usePlan','按这份记为吃过','outline',d):''}</section>`
  }).join('')
- open('history','近两天吃了什么',cards)
+ open('history','用餐记录',cards)
 }
 function logMeal(d){
  historyDay=d
@@ -814,13 +905,12 @@ function confirmLunch(){
   if(!m.noRice)m.items.push(selected||item(recipe,true))
  }
  const resume=q.next&&(!q.skip||q.next==='preview')
- if(resume&&['saveAdd','setNote'].includes(q.next))dismiss()
+ if(resume&&q.next==='setNote')dismiss()
  else{lunchDraft=null;close()}
  saveDay(before!==message(p,day))
  if(!resume)return
  // Choosing a rice dish in the catalog is already fulfilled by the rice step.
- if(rice.slice(0,2).includes(q.dish)&&q.next!=='saveAdd')return
- if(q.next==='saveAdd'&&rice.slice(0,2).includes(q.dish)&&q.dish!==rice[q.choice]){close();return}
+ if(rice.slice(0,2).includes(q.dish))return
  if(q.next==='pick'&&m.items.some(x=>x.name===q.dish))return
  click(q.next,q.id)
 }
@@ -849,7 +939,7 @@ function chips(){
 }
 function summaryCards(){
  return p.meals.map((m,i)=>`<div class="ticket">${b('meal',`<strong>${labels[i]}</strong><small>${i===1&&!lunchReady(m)?'待选人数和米饭':summary(m,i)}</small>${icon('edit')}`,'ticketTop',i)}
- ${active(m).map((d,j)=>`<div class="row">${b('dishEdit',esc(serving(m,d))+(isPrep(m,d)?'<em>切配</em>':''),'grow left',i+':'+j)}${b('remove',icon('x'),'mini dim',i+':'+j,'移除'+d.name)}</div>`).join('')|| (m.mode==='不做'?'':b(i===1?'startLunchPick':'switch',icon('plus')+'点'+labels[i],'link',i))}
+ ${active(m).map((d,j)=>`<div class="row">${b('dishEdit',esc(serving(m,d))+(isPrep(m,d)?'<em>切配</em>':''),'grow left',i+':'+j)}${heart(d.name,i)}${b('remove',icon('x'),'mini dim',i+':'+j,'移除'+d.name)}</div>`).join('')|| (m.mode==='不做'?'':b(i===1?'startLunchPick':'switch',icon('plus')+'点'+labels[i],'link',i))}
  ${m.note&&m.mode!=='不做'?hint(esc(m.note)):''}</div>`).join('')
 }
 function tools(){
@@ -857,12 +947,13 @@ function tools(){
 }
 function render(reset=false){
  if(!ready)return
+ if(inBook)return renderBook(reset)
  const top=reset?0:$('#results')?.scrollTop||0,rail=reset?0:$('#rail')?.scrollTop||0,side=$('#side')?.scrollTop||0
  const wants=(data.wishes||[]).filter(w=>!w.done).length
  const focus=document.activeElement?.id==='foodSearch',pos=focus?$('#foodSearch').selectionStart:0
  main.innerHTML=`<header>
  ${b('date',art(0)+'<div><h1>家里点餐'+icon('down')+'</h1><small>'+fmt(day)+' · '+esc(p.status)+'</small></div>','brand','','选择日期')}
- ${b('history',icon('book')+'近两天','historyButton')}
+ ${b('history',icon('date')+'记录','historyButton')}
  ${b('account',icon('user')+'<span id="sync">'+esc(saveState||'共享厨房')+'</span>','account')}</header>
  <div class="layout"><section class="order">
  <div class="tabs">${tabs()}</div>
@@ -873,7 +964,7 @@ function render(reset=false){
  </section>
  <aside id="side"><div class="sideHeading"><h2>${relative(day)}的菜单</h2><small>已点 ${total()} 道</small></div>${summaryCards()}${tools()}${p.by?hint('上次修改 · '+esc(p.by)+'　'+esc(p.time)):''}</aside></div>
  <footer>${pickedCount(slots())?'<div class="picked">'+chips()+'</div>':''}
- <div class="checkout">${b('cart',icon('book')+'已点 '+total(),'cart') }${b('shop',icon('bag')+'买菜清单','shop') }${b('preview',icon('chat')+'给阿姨','primary')}</div></footer>`
+ <div class="checkout">${b('cart',icon('bag')+'已点 '+total(),'cart') }${b('book',icon('book')+'菜谱','toBook') }${b('preview',icon('chat')+'给阿姨','primary')}</div></footer>`
  renderMenu()
  $('#results').scrollTop=top;$('#rail').scrollTop=rail;$('#side').scrollTop=side
  if(focus){$('#foodSearch').focus({preventScroll:true});$('#foodSearch').setSelectionRange(pos,pos)}
@@ -887,18 +978,18 @@ function renderMenu(){
  }
  const yesterday=actualMeals(data['day:'+prev()])?[]:allDishes(data['day:'+prev()]).map(d=>d.name)
  $('#rail').innerHTML=categories(idx).map(c=>b('filter',c,!term&&filter===c?'on':'',c)).join('')
- $('#results').innerHTML=`<div class="resultTop"><strong>${term?'搜索结果':filter} · ${results.length}</strong>${b('newRecipe',icon('plus')+'新菜','link')}</div>`+results.map(d=>{
+ $('#results').innerHTML=`<div class="resultTop"><strong>${term?'搜索结果':filter} · ${results.length}</strong></div>`+results.map(d=>{
   const targets=slots().map(i=>{
    const has=active(p.meals[i]).find(x=>x.name===d.name)
-   return b('pick',(i?labels[i][0]:'')+(has?icon('check'):icon('plus')),'pick'+(has?' taken':''),JSON.stringify([i,d.name]),(has?(i===2||usesEgg(has)?'修改':'移除'):'加入')+labels[i]+' '+d.name)
+   return b('pick',(i?labels[i][0]:'')+(has?icon('check'):icon('plus')),'pick'+(has?' taken':''),JSON.stringify([i,d.name]),(has?'修改':'加入')+labels[i]+' '+d.name)
   }).join('')
   const last=recent.get(clean(d.name))
   const tag=last?(last===1?(day===dateKey()?'昨天吃过':'前一天吃过'):last===2?(day===dateKey()?'前天吃过':'前两天吃过'):last+' 天前吃过'):yesterday.includes(d.name)?(day===dateKey()?'昨天已点':'前一天已点'):d.rating==='不推荐'?'不推荐':d.until>=day?'先别排':cold(d)?'少蒜':''
   const sub=d.ing.slice(0,4).join('、')
   return `<div class="food">
-   ${b('editRecipe','<strong>'+esc(d.name)+(d.fav?icon('heart',true):'')+'</strong><small class="ell">'+(tag?'<em>'+tag+'</em>':'')+esc(sub)+'</small>','detail grow',d.name,'查看做法和切配备注 '+d.name)}
+   ${b('chooseDish','<strong>'+esc(d.name)+(d.fav?icon('heart',true):'')+'</strong><small class="ell">'+(tag?'<em>'+tag+'</em>':'')+esc(sub)+'</small>','detail grow',d.name,'点菜 '+d.name)}
    ${targets}</div>`
- }).join('')+(results.length?'':hint('没找到合适的菜，可以直接记一道。'))+b('newRecipe',icon('plus')+'自己加一道菜','outline')
+ }).join('')+(results.length?'':hint('没找到合适的菜。')+b('bookSearchNew','去菜谱添加','outline'))
  $('#results').scrollTop=0
 }
 function cart(){
@@ -907,7 +998,7 @@ function cart(){
 function preview(){
  if(!total()&&!p.meals.some(m=>m.mode==='不做'||m.note||m.noRice))return toast('先点几道菜吧')
  if(!lunchReady(p.meals[1]))return startLunch('preview')
- open('preview','给阿姨的消息',text('msg',p.custom||message(p,day),'',12)+(p.custom&&p.custom!==message(p,day)?b('format','按餐单重新生成','link'):'')+hint('可以直接改文字，复制后到微信粘贴发送。'),b('sent',p.status==='已发'?'已标记发送':'标记已发','secondary')+b('copy','复制微信内容','primary'))
+ open('preview','给阿姨的消息',text('msg',p.custom||message(p,day),'',12)+(p.custom&&p.custom!==message(p,day)?b('format','按餐单重新生成','link'):'')+hint('可以直接改文字，复制后到微信粘贴发送。')+likedRows(unique(allDishes(p).map(d=>d.name)),idx),b('sent',p.status==='已发'?'已标记发送':'标记已发','secondary')+b('copy','复制微信内容','primary'))
 }
 function meal(){
  if(idx===1)return startLunch()
@@ -936,26 +1027,31 @@ function versionRows(){
    ${b('delVersion','删除','deleteVersion',j,'删除'+name)}</div>`
  }).join('')
 }
-function notes(d,method,libraryEdit=false){
+function notes(d,method){
  const m=p.meals[idx]
- const source=getDish(d.name)
- const previous=libraryEdit?active(m).find(row=>row.name===d.name):null
- const prep=(method==='只切配'?d.prep:source?.prep??d.prep)||''
- draft={d,method,libraryEdit,prep,eggs:usesEgg(d)?eggCount(m,previous||d)??m.count:null}
+ const prep=(method==='只切配'?d.prep:getDish(d.name)?.prep??d.prep)||''
+ draft={d,method,prep,eggs:usesEgg(d)?eggCount(m,d)??m.count:null,breads:usesBread(d)?d.breads??m.count:null}
  const qty=draft.eggs?`<div class="eggQty"><b>鸡蛋数量</b><div class="step">
  ${b('eggs','−','mini',-1,'减少鸡蛋')}<strong id="eggCount" aria-live="polite">${draft.eggs} 个</strong>${b('eggs','＋','mini',1,'增加鸡蛋')}</div></div>`:''
+ const bread=draft.breads?`<div class="eggQty"><b>面包数量</b><div class="step">
+ ${b('breads','−','mini',-1,'减少面包')}<strong id="breadCount" aria-live="polite">${draft.breads}</strong>
+ ${selectField('breadUnit',['个','片'],breadUnit(d),'面包单位')}${b('breads','＋','mini',1,'增加面包')}</div></div>`:''
+ const url=tutorialUrl(d.tutorial)
+ const guide=d.linkDate||url?`<div class="guide">
+ <label><input type="checkbox" id="useGuide" ${d.useGuide===false?'':'checked'}>${d.linkDate?esc('按 '+d.linkDate+' 发的教程'):'把教程链接发给阿姨'}</label>
+ ${url?'<a target="_blank" rel="noopener noreferrer" href="'+esc(url)+'">查看教程</a>':''}</div>`:''
  return `<div id="methods" class="methods">${methodButtons()}</div>
- <div id="recipeOptions"${method?'':' hidden'}>${qty}
+ <div id="recipeOptions"${method?'':' hidden'}>${qty}${bread}
  <div id="cookOptions" class="noteFields"${method==='做好'?'':' hidden'}>
- <label for="dishNote">做好时的备注</label>${text('dishNote',d.note,'口味、份量或做法（选填）',2)}
- ${libraryEdit?'':'<label><input type="checkbox" id="remember">记住这道菜的做法</label>'}</div>
+ ${d.note?'<label for="dishNote">菜谱做法 · 修改只对这顿生效</label>'+text('dishNote',d.note,'',2):''}</div>
  <div id="cutOptions" class="noteFields"${method==='只切配'?'':' hidden'}>
  <div id="versions">${versionRows()}</div>
  <div class="row"><label for="prepNote">切配备注</label>${b('blankPrep',icon('plus')+'新写一份','link')}</div>
  ${text('prepNote',prep,'每行一项，例如\n牛肉切薄片\n杭椒斜切',4)}
- <small>每行自动编号。只改这顿，直接确认即可。</small>
- ${source||!libraryEdit?'<div class="saveVersion">'+text('versionName','','版本名（选填）')+b('addVersion','存为新版本','secondary')+'</div>':''}
- </div></div>`
+ <small>每行自动编号。想下次复用，可存为新版本。</small>
+ <div class="saveVersion">${text('versionName','','版本名（选填）')+b('addVersion','存为新版本','secondary')}</div>
+ </div>${guide}
+ <div class="noteFields"><label for="extraNote">这次备注（选填）</label>${text('extraNote',d.extraNote,'比如少辣、单独装一份',2)}</div></div>`
 }
 function methodButtons(){
  return ['做好','只切配'].map((t,j)=>b('method',(draft.method===t?icon('check'):'')+t,draft.method===t?'on':'',j)).join('')
@@ -989,7 +1085,7 @@ function changeVersion(act,j){
  }else if(act==='delVersion'){
   if(!list[j]||!confirm('删除「'+list[j].name+'」？两人都将看不到这个版本，已点的菜不变。'))return
   const [removed]=list.splice(j,1)
-  if(removed.body===value&&(sel<0||draft.libraryEdit))field.value=list[0]?.body||''
+  if(removed.body===value&&sel<0)field.value=list[0]?.body||''
  }else{
   field.value=act==='blankPrep'?'':list[j].body
  }
@@ -1003,29 +1099,64 @@ function changeVersion(act,j){
  if($('#versionName'))$('#versionName').value=''
  if(act==='blankPrep')field.focus()
 }
+function tutorialUrl(value=''){
+ const url=String(value).match(/https?:\/\/[^\s<>"'，。！？、；【】（）]+/i)?.[0]?.replace(/[.,;!?)]+$/,'')
+ if(!url)return ''
+ try{const u=new URL(url);return u.host&&!u.username&&!u.password?url:''}catch{return ''}
+}
+const selectField=(id,arr,current,label)=>`<select id="${id}" aria-label="${label}">${arr.map(t=>'<option '+(current===t?'selected':'')+'>'+esc(t)+'</option>').join('')}</select>`
+const chooseGroup=(scope,group)=>selectField('rGroup',['自动分类',...bookGroups(scope)],group,'菜品分类')
 function editor(name=''){
  editing=name
- const d=getDish(name)||{name:term,ing:[],type:!idx?'早主食':'荤菜',fav:false}
- const fields=title('菜名')+text('rName',d.name,'比如青椒炒牛肉')+title('分类')+`<select id="rType">${types.map(t=>'<option '+(d.type===t?'selected':'')+'>'+t+'</option>').join('')}</select>`+
+ const d=getDish(name)||{name:bookQuery,ing:[],scope:['早餐','午晚餐'].includes(bookFilter)?bookFilter:idx?'午晚餐':'早餐'}
+ const scope=d.scope||'午晚餐'
+ const fields=title('菜名')+text('rName',d.name,'比如青椒炒牛肉')+
+ `<div class="bookFields"><div>${title('餐次')+selectField('rScope',['早餐','午晚餐','通用'],scope,'适用餐次')}</div>
+ <div>${title('菜品分类')}<div id="groupField">${chooseGroup(scope,name?d.group:bookFilter)}</div></div></div>`+
  title('食材')+text('rIng',d.ing.join('、'),'牛肉、螺丝椒')+
- `<label><input type="checkbox" id="rFav" ${d.fav?'checked':''}>收进拿手菜</label>`
- const targets=slots().map(i=>{
-  const has=active(p.meals[i]).some(x=>x.name===name)
-  return b('saveAdd',(has?'更新':'点到')+labels[i],'primary',i)
- }).join('')
- open('editor',name||'加一道新菜',(name?'':fields)+notes(d,'做好',true)+
- (cold(d)?hint('凉拌菜会统一备注少蒜、不用辣椒面。'):'')+
- (name?'<details><summary>菜名、分类和食材</summary>'+fields+'</details>':'')+hint('数量和做法选择只对这顿生效。切配可另存为多个版本。'),b('saveRecipe','存到菜库','secondary')+targets)
+ title('常用做法')+text('recipeNote',d.note,'每次点菜都会带上，例如牛肉先煎再炒',2)+
+ title('抖音 / 小红书教程')+text('tutorial',d.tutorial,'粘贴分享内容或网址（选填）',2)+
+ title('之前发给阿姨的日期')+text('linkDate',d.linkDate,'比如 12.30，没发过就留空')+
+ hint('填了日期，餐单会写「按 12.30 发给你的链接做」。没填日期就直接附链接。')+
+ title('默认切配备注')+text('recipePrep',d.prep,'每行写一步，只在选切配时带出',3)+
+ hint('已有切配版本可以在点菜时选择或删除。')
+ open('editor',name?'编辑菜谱':'新增菜谱',fields,
+ (name&&!rice.includes(name)?b('deleteRecipe','删除菜品','secondary danger'):'')+b('saveRecipe','保存菜谱','primary'))
+}
+function saveRecipe(v){
+ const name=v('rName'),old=getDish(editing),scope=v('rScope'),prep=v('recipePrep')
+ const group=v('rGroup')==='自动分类'?'':v('rGroup'),note=v('recipeNote'),tutorial=tutorialUrl(v('tutorial'))
+ if(!name||unsafe(name+v('rIng')+note+prep))return toast('请填写菜名并核对清真要求')
+ if(name!==editing&&getDish(name))return toast('已经有这道菜了')
+ if(rice.includes(editing)&&name!==editing)return toast('午餐选项使用这个名称，请保留原名')
+ if(v('tutorial')&&!tutorial)return toast('没找到网址，请粘贴完整的分享链接')
+ let linkDate=''
+ if(v('linkDate')){
+  const match=v('linkDate').match(/^(?:(\d{4})[年./-])?(\d{1,2})[月./-](\d{1,2})日?$/)
+  if(!match)return toast('日期请填成 12.30 或 12月30日')
+  const [,year,month,date]=match
+  if(!+month||+month>12||!+date||+date>new Date(+(year||2000),+month,0).getDate())return toast('请检查日期')
+  linkDate=(year?year+'.':'')+(+month)+'.'+(+date)
+ }
+ const list=prepVersions(old).slice()
+ if(prep&&!list.some(x=>x.body===prep))list.unshift({name:versionName(list,prep),body:prep})
+ const type=rice.includes(name)?'主食':({'鸡蛋':'鸡蛋','蛋类':'鸡蛋','烤蔬菜':'蔬菜','炒菜':'蔬菜','蔬菜':'蔬菜','饮品':'饮品','汤面':'汤面','主食':scope==='早餐'?'早主食':'炒饭'}[group]||(group?'荤菜':old?.type||'荤菜'))
+ const d={...old,name,scope,group,ing:words(v('rIng')),type,note,prep,prepVersions:list,tutorial,linkDate}
+ if(editing&&editing!==name)putRecipe({...old,hidden:true})
+ putRecipe(d)
+ if(name!==editing){bookQuery='';bookFilter='全部';term=name;idx=inScope(d,idx)?idx:idx?0:1;orderScroll=[0,0]}
+ close();changed();toast('菜谱已保存，下次点菜自动带出')
 }
 function account(){
  open('account','我们的厨房',title('这台手机的称呼')+text('myName',myName(),'输入昵称')+
- hint('两人共用一份菜单。点菜名改做法，点已选菜写这次的要求。')+
+ hint('两人共用一份菜单。常用做法存进菜谱，点餐时的备注只用这一次。')+
+ (typeof location!=='undefined'&&location.hostname==='tomato-table-6q4m.liyida911.chatgpt.site'?b('invite','获取手机共享链接','outline'):'')+
  (dirty?b('retry','重新同步','outline'):'')+b('date','选择其他日期','outline')+b('download','导出厨房记录','outline')+
  hint('不安排猪肉。肉类、调味料和加工食品请核对配料与来源。'),b('profile','保存称呼','primary'))
 }
 function ate(){
  if(day>dateKey()||!total())return toast('请选择已有菜品的今天或过去日期')
- open('ate','确认实际吃过的菜',p.meals.map((m,i)=>active(m).length?title(labels[i])+active(m).map((d,j)=>`<label><input type="checkbox" data-eat="${i}:${j}" checked>${esc(d.name)}</label>`).join(''):'').join('')+hint('只更新实际用餐记录，不改变原餐单。'),b('confirmEat','记为吃过','primary'))
+ open('ate','确认实际吃过的菜',p.meals.map((m,i)=>active(m).length?title(labels[i])+active(m).map((d,j)=>`<div class="row"><label class="grow"><input type="checkbox" data-eat="${i}:${j}" checked>${esc(d.name)}</label>${heart(d.name,i)}</div>`).join(''):'').join('')+hint('只更新实际用餐记录，不改变原餐单。'),b('confirmEat','记为吃过','primary'))
 }
 function switchMeal(i){
  const change=!!idx!==!!i
@@ -1077,6 +1208,16 @@ function click(act,id){
  case 'confirmLunch':confirmLunch();break
  case 'date':dates();break
  case 'account':account();break
+ case 'invite':{
+  fetch('/api/household-link',{headers:{'X-Kitchen-Owner':'1'},cache:'no-store'}).then(async res=>{
+   if(!res.ok)throw Error()
+   const {url}=await res.json()
+   if(sheet!=='account')return
+   open('invite','手机共享链接',hint('用 Safari 打开完整链接。拿到链接的人可以查看和修改家庭餐单，请只发给一起点菜的人。')+'<textarea id="inviteUrl" readonly rows="4">'+esc(url)+'</textarea>',b('copyInvite','复制共享链接','primary'))
+  }).catch(()=>toast('暂时无法获取链接，请确认已用厨房主人账号登录'))
+  break
+ }
+ case 'copyInvite':navigator.clipboard.writeText(v('inviteUrl')).then(()=>toast('已复制共享链接')).catch(()=>{$('#inviteUrl').select();toast('请长按复制')});break
  case 'profile':localStorage.setItem('k-name',v('myName').slice(0,14)||'我');close();render();toast('称呼已保存');break
  case 'download':{
   const a=document.createElement('a');a.download='我们的厨房-'+dateKey()+'.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);break
@@ -1104,10 +1245,8 @@ function click(act,id){
   if(!getDish(w.name)&&lookup(all(),w.name).length){term=w.name;render(true);break}
   const dish=getDish(w.name)||{name:w.name,type:'荤菜',ing:[]}
   const at=active(p.meals[i]).findIndex(x=>x.name===dish.name)
-  if(i===2||usesEgg(dish)){
-   const chosen=at>=0?p.meals[i].items[at]:dish
-   orderSheet({...chosen,note:unique([chosen.note,w.note]).join('\n')},at)
-  }else place(dish,'',w.note)
+  const chosen=at>=0?p.meals[i].items[at]:dish
+  orderSheet({...chosen,extraNote:unique([chosen.extraNote,w.note]).join('\n')},at)
   break
  }
  case 'goto':{
@@ -1141,17 +1280,16 @@ function click(act,id){
    $('#foodSearch').blur()
    return startLunch(act,id,name)
   }
-  if(choice&&(target===2||usesEgg(choice))){
+  if(choice){
    $('#foodSearch').blur()
    orderSheet(choice,found?m.items.indexOf(found):-1)
-  }else if(found){
-   m.items=m.items.filter(d=>d.name!==name)
-   saveDay()
-  }else if(place(getDish(name))){
-   $('#foodSearch').blur()
-   const chips=$('.picked')
-   if(chips)chips.scrollLeft=chips.scrollWidth
   }
+  break
+ }
+ case 'chooseDish':{
+  if(!idx)return click('pick',JSON.stringify([0,id]))
+  const current=getDish(id)
+  open('chooseDish',id,(current?.note?hint(esc(current.note)):'')+[1,2].map(i=>line('pick',labels[i],active(p.meals[i]).some(d=>d.name===id)?'修改这道菜':'加入并写备注',JSON.stringify([i,id]))).join(''))
   break
  }
  case 'dishEdit':case 'remove':{
@@ -1164,8 +1302,12 @@ function click(act,id){
   break
  }
  case 'method':chooseMethod(num);break
+ case 'breads':{
+  draft.breads=Math.max(1,draft.breads+num)
+  $('#breadCount').textContent=draft.breads
+  break
+ }
  case 'eggs':{
-  draft.eggsChanged=true
   draft.eggs=Math.max(1,draft.eggs+num)
   $('#eggCount').textContent=draft.eggs+' 个'
   break
@@ -1175,15 +1317,13 @@ function click(act,id){
   const {method,eggs}=draft
   if(!method)return toast('请选做好或只切配')
   if(method==='只切配'&&!v('prepNote'))return toast('请选一个切配版本，或写下怎么切配')
-  if(unsafe(v('dishNote')+v('prepNote')))return toast('请核对清真要求')
-  d={...draft.d,note:v('dishNote'),prep:v('prepNote'),method}
+  if(unsafe(v('dishNote')+v('prepNote')+v('extraNote')))return toast('请核对清真要求')
+  d={...item(draft.d,true),note:v('dishNote'),prep:v('prepNote'),method,extraNote:v('extraNote')}
+  if(d.tutorial||d.linkDate)d.useGuide=$('#useGuide').checked
+  if(draft.breads){d.breads=draft.breads;d.breadUnit=v('breadUnit')||breadUnit(d)}
   if(eggs!=null)d.eggs=eggs
   if(idx===1&&sel<0&&(!lunchReady(m)||m.mode==='不做'))return startLunch(act,id,d.name)
   if(sel<0&&m.mode==='不做'&&!confirm('恢复这顿并点菜吗？'))break
-  if(method==='做好'&&$('#remember').checked){
-   const source=getDish(d.name)||item(d)
-   putRecipe({...source,note:d.note,scope:source.scope||(idx?'午晚餐':'早餐')})
-  }
   if(sel>=0){m.items[sel]=d;saveDay()}
   else{
    if(m.mode==='不做'){m.mode='做好';m.items=m.items.filter(x=>x.name!==d.name)}
@@ -1196,47 +1336,21 @@ function click(act,id){
  }
  case 'newRecipe':editor();break
  case 'editRecipe':editor(id);break
- case 'saveRecipe':case 'saveAdd':{
-  const name=v('rName'),justPrep=draft.method==='只切配'
-  if(justPrep&&!v('prepNote')&&act==='saveAdd')return toast('请选一个切配版本，或写下怎么切配')
-  if(!name||unsafe(name+v('rIng')+v('dishNote')+v('prepNote')))return toast('请填写菜名并核对清真要求')
-  if(name!==editing&&getDish(name))return toast('已经有这道菜了')
+ case 'saveRecipe':saveRecipe(v);break
+ case 'deleteRecipe':{
   const old=getDish(editing)
-  d={...old,name,scope:old?.scope||(idx?'午晚餐':'早餐'),ing:words(v('rIng')),type:v('rType'),note:v('dishNote'),prep:v('prepNote'),fav:$('#rFav').checked}
-  if(act==='saveAdd'&&num===1&&(!lunchReady(p.meals[1])||p.meals[1].mode==='不做'))return startLunch(act,id,name)
-  if(act==='saveAdd'&&p.meals[num].mode==='不做'&&!confirm('恢复这顿并点菜吗？'))break
-  const list=[...prepVersions(old)]
-  if(d.prep&&!list.some(x=>x.body===d.prep)&&(!old||act==='saveRecipe')){
-   const label=versionName(list,d.prep)
-   if(list.some(x=>x.name===label))return toast('请换一个版本名')
-   if(unsafe(label))return toast('请核对版本名')
-   list.unshift({name:label,body:d.prep})
+  if(old&&!rice.includes(editing)&&confirm('从两人的菜谱中删除「'+editing+'」？已点的菜和用餐记录会保留。')){
+   putRecipe({...old,hidden:true});close();changed();toast('已从菜谱删除')
   }
-  if(editing&&editing!==name)putRecipe({...old,hidden:true})
-  putRecipe({...d,prep:list[0]?.body||'',prepVersions:list});close()
-  if(!editing||name!==editing)term=name
-  if(act==='saveRecipe'){
-   changed();toast('已记住做法和切配备注')
-  }else{
-   idx=num;m=p.meals[idx]
-   if(m.mode==='不做')m.mode='做好'
-   const existing=m.items.findIndex(x=>x.name===editing||x.name===name)
-   const eggs=draft.eggsChanged?draft.eggs:m.items[existing]?.eggs??m.count
-   if(existing>=0)m.items.splice(existing,1)
-   place(d,justPrep?'只切配':'做好','',usesEgg(d)?eggs:null)
-   toast('已更新'+labels[idx]+(justPrep?' · 只切配':''))
-  }
-  if(term)$('#results').scrollTop=0
   break
  }
- case 'shop':shop();break
- case 'check':p.checked=p.checked.includes(id)?p.checked.filter(k=>k!==id):[...p.checked,id];saveDay(false);shop();break
- case 'extra':if(unsafe(v('extra')))return toast('请核对清真要求');p.extra=unique([...p.extra,...words(v('extra'))]);saveDay(false);shop();break
- case 'copyList':{
-  let missing=grocery(data,p).filter(k=>!p.checked.includes(k))
-  if(!missing.length)return toast('没有未勾选的食材')
-  copyText(relative(day)+'要买的菜\n'+missing.join('\n'));break
- }
+ case 'favorite':favorite(id);break
+ case 'book':case 'bookSearchNew':
+  orderScroll=[$('#results').scrollTop,$('#rail').scrollTop]
+  inBook=true;bookQuery=act==='bookSearchNew'?term:'';bookFilter='全部';render(true);break
+ case 'order':
+  inBook=false;render(true);$('#results').scrollTop=orderScroll[0];$('#rail').scrollTop=orderScroll[1];break
+ case 'bookFilter':bookFilter=id;renderBook(true);break
  case 'preview':preview();break
  case 'format':if(confirm('用原餐单重新编号？手动修改的文字会被替换。'))$('#msg').value=message(p,day);break
  case 'sent':case 'copy':{
@@ -1263,7 +1377,7 @@ function click(act,id){
   for(const w of data.wishes||[])if(actualNames(p).includes(w.name))w.done=true
   p.status='吃过';p.custom='';saveDay(false);close();toast('已记入用餐记录');break
  }
- case 'restart':if(confirm('只清空这一天的菜单和备注，保留菜库和额外采购项。确定重新选吗？')){const next=emptyPlan(data,day);next.extra=p.extra;next.checked=p.checked;if(p.actual)next.actual=p.actual;p=next;saveDay();close()}break
+ case 'restart':if(confirm('只清空这一天的菜单和备注，保留菜谱和用餐记录。确定重新选吗？')){const next=emptyPlan(data,day);next.extra=p.extra;next.checked=p.checked;if(p.actual)next.actual=p.actual;p=next;saveDay();close()}break
  }
 }
 document.addEventListener('click',e=>{
@@ -1275,17 +1389,19 @@ document.addEventListener('click',e=>{
  }
 })
 
-document.addEventListener('change',e=>{if(e.target.id==='lunchMore'&&e.target.value)click('lunchCount',e.target.value)})
+document.addEventListener('change',e=>{if(e.target.id==='rScope')$('#groupField').innerHTML=chooseGroup(e.target.value,$('#rGroup').value)
+ if(e.target.id==='lunchMore'&&e.target.value)click('lunchCount',e.target.value)})
 document.addEventListener('input',e=>{
  if(e.target.id==='lunchNote')lunchDraft.note=e.target.value
  if(e.target.id==='prepNote'){
   draft.prep=e.target.value.trim()
   $('#versions').innerHTML=versionRows()
  }
+ if(e.target.id==='bookSearch'){bookQuery=e.target.value.trim();bookList()}
  if(e.target.id==='foodSearch'){term=e.target.value.trim();renderMenu()}
  if(e.target.id==='mealNote'){p.meals[idx].note=e.target.value;saveDay()}
 })
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.target.id==='foodSearch'){e.preventDefault();e.target.blur()}})
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&['foodSearch','bookSearch'].includes(e.target.id)){e.preventDefault();e.target.blur()}})
 modal.addEventListener('cancel',e=>{e.preventDefault();if(!conflict)dismiss()})
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}})
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
