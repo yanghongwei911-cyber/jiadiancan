@@ -37,7 +37,8 @@ small,.sub{display:block;color:var(--sub);font-size:.84rem;font-weight:400;line-
 .ell{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:block}
 header,.section-title,.footrow,.row,.bar,.numbers,.actions,nav,.deskNote,.step{display:flex;align-items:center;justify-content:space-between}
 .account{flex-direction:column;color:var(--green);gap:2px;padding:4px 2px;min-width:54px;line-height:1.2;font-size:.78rem}
-.account .icon{width:24px;height:24px}
+.appVersion{display:inline-flex;gap:4px;align-items:center;font-size:.875rem;font-weight:650;line-height:1.5;font-variant-numeric:tabular-nums}
+.account .icon{width:20px;height:20px}
 .line{width:100%;gap:12px;font-size:.965rem;text-align:left;min-height:42px}
 .line strong{display:flex;align-items:center;gap:6px;font-weight:600;font-size:.94rem;min-width:4em;color:#395e33}
 .line+.line,.row+.row,.meal+.meal{border-top:1px solid #79745325}
@@ -608,6 +609,8 @@ function mergeMeal(origin,mine,theirs){
 
 
 
+// This label belongs to the client actually loaded, even inside a cached home screen app.
+const APP_VERSION='v11'
 const $=s=>document.querySelector(s), main=$('#main'),modal=$('#sheet')
 // Install before the first search field mounts, including Home Screen launches.
 // A smaller Safari page zoom can put even a 17px search field below the focus threshold.
@@ -789,7 +792,7 @@ function bookList(){
    default:return [0,1].some(i=>categories(i).includes(bookFilter)&&dishes([d],bookFilter,'',i,data,day).length)
   }
  }).sort((a,b)=>byName.compare(a.name,b.name))
- $('#bookList').innerHTML=`<div class="bookMeta">${rows.length} 道菜<span>左滑删除</span><span id="sync">${esc(saveState||'共享厨房')}</span></div>`+rows.map(d=>{
+ $('#bookList').innerHTML=`<div class="bookMeta">${rows.length} 道菜<span>左滑删除</span><span>${APP_VERSION} · <span id="sync">${esc(saveState||'共享厨房')}</span></span></div>`+rows.map(d=>{
   const info=[d.scope,groupFor(d),d.linkDate?d.linkDate+' 教程':d.tutorial?'有教程':'',prepVersions(d).length?'可切配':''].filter(Boolean).join(' · ')
   const front=`<div class="food">${b('editRecipe','<strong>'+esc(d.name)+'</strong><small class="ell">'+esc(info)+'</small>','detail grow',d.name,'编辑 '+d.name)}${heart(d.name,1,!!d.fav)}${b('editRecipe',icon('edit'),'bookEdit',d.name,'修改菜谱 '+d.name)}</div>`
   return rice.includes(d.name)?front:swipeRow(front,'swipeDelete',d.name,d.name)
@@ -1042,7 +1045,7 @@ function render(reset=false){
  main.innerHTML=`<header>
  ${b('date',art(0)+'<div><h1>家里点餐'+icon('down')+'</h1><small>'+fmt(day)+' · '+esc(p.status)+'</small></div>','brand','','选择日期')}
  ${b('history',icon('date')+'记录','historyButton')}
- ${b('account',icon('user')+'<span id="sync">'+esc(saveState||'共享厨房')+'</span>','account')}</header>
+ ${b('account','<span class="appVersion">'+icon('user')+APP_VERSION+'</span><span id="sync">'+esc(saveState||'共享厨房')+'</span>','account')}</header>
  <div class="layout"><section class="order">
  <div class="tabs">${tabs()}</div>
  <div class="prefs">${slots().map(settings).join('')}</div>
@@ -1236,7 +1239,7 @@ function saveRecipe(v){
  close();changed();toast('菜谱已保存，下次点菜自动带出')
 }
 function account(){
- open('account','我们的厨房',title('这台手机的称呼')+text('myName',myName(),'输入昵称')+
+ open('account','我们的厨房 · '+APP_VERSION,title('这台手机的称呼')+text('myName',myName(),'输入昵称')+
  hint('两人共用一份菜单。常用做法存进菜谱，点餐时的备注只用这一次。')+
  (typeof location!=='undefined'&&location.hostname==='tomato-table-6q4m.liyida911.chatgpt.site'?b('invite','获取手机共享链接','outline'):'')+
  (dirty?b('retry','重新同步','outline'):'')+b('date','选择其他日期','outline')+b('download','导出厨房记录','outline')+
